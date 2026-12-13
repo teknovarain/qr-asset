@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GA Monitor — QR Scanner</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #F8FAFC;
+      --card: #FFFFFF;
+      --text: #0F172A;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --primary: #1E3A8A;
+      --primary-hover: #172554;
+      --success-bg: #ECFDF5;
+      --success-text: #059669;
+      --warn-bg: #FFFBEB;
+      --warn-text: #B45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 18px;
+    }
+    .container {
+      max-width: 540px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+    h1 { margin: 0 0 4px; font-size: 19px; font-weight: 700; }
+    .sub { margin: 0 0 14px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+    #reader {
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0F172A;
+      min-height: 240px;
+    }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    button, .btn-link {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 13px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--text);
+      cursor: pointer;
+      text-decoration: none;
+    }
+    button:hover, .btn-link:hover { background: #F1F5F9; }
+    .btn-primary {
+      background: var(--primary);
+      color: #FFFFFF;
+      border-color: var(--primary);
+    }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .result-box {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid #A7F3D0;
+      background: var(--success-bg);
+      color: var(--success-text);
+      font-size: 13px;
+      display: none;
+    }
+    .status-box {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      font-size: 12px;
+      border: 1px solid #FDE68A;
+    }
+    .field { margin-top: 12px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; color: #334155; }
+    input {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>GA Monitor — Pemindai Kode QR</h1>
+    <p class="sub">
+      Arahkan kamera ke label QR aset. Hasil scan otomatis dikirim ke tab GA Monitor yang membuka halaman ini.
+    </p>
+
+    <div id="reader"></div>
+
+    <div class="controls">
+      <button type="button" id="btnStart" class="btn-primary" onclick="startScanner()">Mulai Kamera</button>
+      <button type="button" id="btnStop" onclick="stopScanner()">Hentikan Kamera</button>
+    </div>
+
+    <div id="statusBox" class="status-box">Siap mengaktifkan kamera...</div>
+
+    <div id="resultBox" class="result-box">
+      <div><strong>Hasil Scan Terdeteksi:</strong></div>
+      <div id="scannedValue" style="margin-top:4px;font-weight:700;word-break:break-all;"></div>
+      <div class="controls" style="margin-top:10px;">
+        <button type="button" class="btn-primary" onclick="sendScanToOpener()">Kirim ke Tab GA Monitor</button>
+        <button type="button" onclick="copyScannedValue()">Salin Kode</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="manualCode">Atau Masukkan / Edit Kode QR Manual</label>
+      <input id="manualCode" type="text" placeholder="Contoh: QR|AST-01|GA-JKT-HVAC-001 atau GA-JKT-HVAC-001" oninput="syncManualInput()" />
+    </div>
+  </div>
+
+  <script>
+    var html5QrCode = null;
+    var isRunning = false;
+    var lastCode = '';
+
+    function setStatus(msg) {
+      var el = document.getElementById('statusBox');
+      if (el) el.textContent = msg;
+    }
+
+    function onScanSuccess(decodedText) {
+      var clean = String(decodedText || '').trim();
+      if (!clean) return;
+      if (clean === lastCode && document.getElementById('resultBox').style.display === 'block') {
+        return;
+      }
+      lastCode = clean;
+
+      var inp = document.getElementById('manualCode');
+      if (inp) inp.value = clean;
+
+      var resBox = document.getElementById('resultBox');
+      var valEl = document.getElementById('scannedValue');
+      if (valEl) valEl.textContent = clean;
+      if (resBox) resBox.style.display = 'block';
+
+      setStatus('QR terbaca: ' + clean);
+      sendScanToOpener();
+    }
+
+    function sendScanToOpener() {
+      var codeToSend = String((document.getElementById('manualCode') && document.getElementById('manualCode').value) || lastCode || '').trim();
+      if (!codeToSend) return;
+
+      if (window.opener && !window.opener.closed) {
+        try {
+          window.opener.postMessage({ type: 'GA_QR_SCAN_RESULT', code: codeToSend }, '*');
+          setStatus('Hasil scan "' + codeToSend + '" berhasil dikirim ke tab GA Monitor.');
+          return;
+        } catch (err) {}
+      }
+
+      copyScannedValue();
+      setStatus('Kode "' + codeToSend + '" disalin ke clipboard. Tempelkan pada kolom Scan QR di tab GA Monitor.');
+    }
+
+    function copyScannedValue() {
+      var codeToCopy = String((document.getElementById('manualCode') && document.getElementById('manualCode').value) || lastCode || '').trim();
+      if (!codeToCopy) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(codeToCopy).catch(function() {});
+      }
+    }
+
+    function syncManualInput() {
+      var inp = document.getElementById('manualCode');
+      lastCode = inp ? String(inp.value || '').trim() : '';
+    }
+
+    function startScanner() {
+      if (isRunning) return;
+      if (typeof Html5Qrcode === 'undefined') {
+        setStatus('Library scanner gagal dimuat. Periksa koneksi internet lalu muat ulang.');
+        return;
+      }
+
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode('reader');
+      }
+
+      setStatus('Meminta izin akses kamera...');
+      html5QrCode.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 220, height: 220 } },
+        onScanSuccess,
+        function() {}
+      ).then(function() {
+        isRunning = true;
+        setStatus('Kamera aktif. Arahkan ke label Kode QR aset.');
+      }).catch(function(err) {
+        isRunning = false;
+        setStatus('Kamera tidak dapat diakses (' + (err && err.message ? err.message : err) + '). Gunakan input kode manual di bawah.');
+      });
+    }
+
+    function stopScanner() {
+      if (!html5QrCode || !isRunning) return;
+      html5QrCode.stop().then(function() {
+        isRunning = false;
+        setStatus('Kamera dihentikan.');
+      }).catch(function() {
+        isRunning = false;
+      });
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      startScanner();
+    });
+  </script>
+</body>
+</html>
